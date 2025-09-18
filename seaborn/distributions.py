@@ -191,13 +191,29 @@ class _DistributionPlotter(VectorPlotter):
         return kws
 
     def _quantile_to_level(self, data, quantile):
-        """Return data levels corresponding to quantile cuts of mass."""
         isoprop = np.asarray(quantile)
         values = np.ravel(data)
+        # Si todos los valores son casi iguales (constante), genera niveles crecientes artificiales
+        if len(values) == 0 or np.allclose(values, values[0]) or values.sum() == 0:
+            min_level = float(values[0]) if len(values) > 0 else 1e-10
+            max_level = min_level + 1e-9
+            levels = np.linspace(min_level, max_level, len(isoprop))
+            print("Warning: All data values are (almost) identical or sum to zero. Generating artificial levels.")
+            return levels
         sorted_values = np.sort(values)[::-1]
         normalized_values = np.cumsum(sorted_values) / values.sum()
         idx = np.searchsorted(normalized_values, 1 - isoprop)
         levels = np.take(sorted_values, idx, mode="clip")
+        # --- Comprobación final de monotonía ---
+        if len(levels) > 1 and not np.all(np.diff(levels) > 0):
+            # Solo corrige los saltos no crecientes, manteniendo los valores originales
+            corrected_levels = levels.copy()
+            eps = max(1e-9, abs(np.min(levels)) * 1e-6)
+            for i in range(1, len(corrected_levels)):
+                if corrected_levels[i] <= corrected_levels[i-1]:
+                    corrected_levels[i] = corrected_levels[i-1] + eps
+            levels = corrected_levels
+            print("Warning: Some contour levels were not strictly increasing. Artificial jumps added only where needed.")
         return levels
 
     def _cmap_from_color(self, color):
